@@ -1,47 +1,56 @@
+"""Replace a green screen with a background image using OpenCV."""
+
+import argparse
+
 import cv2 as cv
 import numpy as np
-import matplotlib.pyplot as plt
 
-image = cv.imread(r'E:\AI projects\Opencv\myphoto.jpg')
-print('This is the image type:',type(image),
-      'with dimensions:', image.shape)
 
-img_copy = np.copy(image)
-image_copy = cv.cvtColor(img_copy,cv.COLOR_BGR2RGB)
-plt.imshow(image_copy)
+def replace_background(foreground, background):
+    """Composite uint8 BGR images, resizing the background to the foreground."""
+    for name, image in (("foreground", foreground), ("background", background)):
+        if (
+            not isinstance(image, np.ndarray)
+            or image.ndim != 3
+            or image.shape[2] != 3
+            or image.size == 0
+            or image.dtype != np.uint8
+        ):
+            raise ValueError(f"{name} must be a non-empty uint8 BGR image")
 
-lower_green = np.array([0,200,0])
-upper_green = np.array([250,255,250])
+    height, width = foreground.shape[:2]
+    if background.shape[:2] != (height, width):
+        background = cv.resize(background, (width, height))
 
-mask = cv.inRange(image_copy,
-                  lower_green,
-                  upper_green)
-plt.imshow(mask, cmap='gray')
+    mask = cv.inRange(foreground, (0, 200, 0), (250, 255, 250))
+    return np.where(mask[:, :, None] != 0, background, foreground)
 
-masked_image = np.copy(image_copy)
-masked_image[mask !=0] = [0,0,0]
-plt.imshow(masked_image)
 
-background_image = cv.imread('./images/london.jpg')
-background_image = cv.cvtColor(background_image,
-                               cv.COLOR_BGR2RGB)
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--foreground", required=True, help="image with a green screen")
+    parser.add_argument(
+        "--background", required=True, help="replacement background image"
+    )
+    parser.add_argument("--output", required=True, help="destination image filename")
+    args = parser.parse_args(argv)
 
-crop_background = background_image[0:450, 0:660]
-crop_background[mask==0]=[0,0,0]
-plt.imshow(crop_background)
+    images = []
+    for filename in (args.foreground, args.background):
+        image = cv.imread(filename)
+        if image is None:
+            parser.error(f"could not read image: {filename}")
+        images.append(image)
 
-x=390
-y=300
-h=450
-w=660
-background_image = cv.imread('./images/london.jpg')
-background_image = cv.cvtColor(background_image,
-                               cv.COLOR_BGR2RGB)
+    result = replace_background(*images)
+    try:
+        written = cv.imwrite(args.output, result)
+    except cv.error as error:
+        parser.error(f"could not write image: {args.output}: {error}")
+    if not written:
+        parser.error(f"could not write image: {args.output}")
+    return 0
 
-crop_background = background_image[y:y+h, x:x+w]
 
-crop_background[mask==0]=[0,0,0]
-plt.imshow(crop_background)
-
-complete_image = masked_image + crop_background
-plt.imshow(complete_image);
+if __name__ == "__main__":
+    raise SystemExit(main())
